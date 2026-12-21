@@ -32,6 +32,7 @@ reports a calibrated confidence.
 16. [Troubleshooting](#16-troubleshooting)
 17. [Known gaps and notes](#17-known-gaps-and-notes)
 18. [Citation](#18-citation)
+19. [Summary](#19-summary)
 
 ---
 
@@ -1024,3 +1025,29 @@ If you use MS-ARC, RAGar, or the evaluation framework in your academic research 
 }
 ```
 
+## 19. Summary
+### **RAGar / MS-ARC – End-to-End Architecture (Core Points)**
+
+1\. **Data Preprocessing:** Extracts text from domain-specific PDFs, cleans it, splits it into overlapping chunks, and adds metadata such as page number and document ID.
+
+2\. **Embedding and Indexing:** Uses **BGE** to convert chunks into 768-dimensional vectors, **FAISS with HNSW** for semantic search, and **BM25** for keyword-based search.
+
+3\. **Query Processing:** The React frontend sends the user's query to the FastAPI backend, which analyses its intent, complexity, and context.
+
+4\. **Hybrid Retrieval:** FAISS retrieves semantically relevant chunks, while BM25 retrieves keyword matches. Their results are combined using Min-Max fusion or RRF.
+
+5\. **Reranking:** A **CrossEncoder** scores query-document pairs more accurately and ranks the retrieved chunks by relevance.
+
+6\. **MS-ARC:** Our core contribution. It adaptively expands retrieval depth (Top-K) when evidence is insufficient and stops when the evidence meets the sufficiency criterion, avoiding unnecessary retrieval.
+
+7\. **Evidence Evaluation:** Uses an Evidence Graph, Evidence State Vector (ESV), agreement, confidence, and stability signals to assess the retrieved evidence.
+
+8\. **Context Validation:** Removes duplicates, selects relevant evidence, and validates whether the selected context sufficiently supports answering the query.
+
+9\. **Answer Generation:** Sends the validated context to the Groq-hosted LLM, which generates a grounded answer. If evidence is insufficient, the system can refuse to answer.
+
+10\. **Frontend and Storage:** React displays answers and sources; Firebase Authentication handles Google Sign-In, while Firestore stores chat history.
+
+11\. **Optimisations:** Uses model caching, persistent BM25 caching, batched embeddings, shared reranking results, and HNSW indexing to reduce computation and latency.
+
+12\. **Deployment:** Docker packages the FastAPI backend and its dependencies; the backend can run on AWS EC2 with Nginx and HTTPS, while the React frontend is hosted on Vercel.
