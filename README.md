@@ -32,7 +32,8 @@ reports a calibrated confidence.
 16. [Troubleshooting](#16-troubleshooting)
 17. [Known gaps and notes](#17-known-gaps-and-notes)
 18. [Citation](#18-citation)
-19. [Summary](#19-summary)
+19. [Docker](#19-docker)
+20. [Summary](#20-summary)
 
 ---
 
@@ -1024,6 +1025,254 @@ If you use MS-ARC, RAGar, or the evaluation framework in your academic research 
   note      = {Evaluation on a 2,013-chunk corpus demonstrating adaptive retrieval depth, evidence graph reasoning, and improved latency/accuracy trade-offs}
 }
 ```
+
+## 20. Docker
+## Docker Deployment
+
+RAGar uses Docker to containerise the FastAPI backend along with its Python dependencies, required ML models, processed knowledge base, and retrieval artifacts. This ensures that the backend can run in a consistent environment across different machines and deployment platforms.
+
+### 1. Docker Architecture
+
+The Docker image contains:
+
+- Python 3.11 runtime environment.
+- Backend application and required Python dependencies.
+- CPU-based PyTorch installation.
+- spaCy English language model.
+- BGE embedding model (`BAAI/bge-base-en-v1.5`).
+- MiniLM validation model (`all-MiniLM-L6-v2`).
+- CrossEncoder reranking model (`cross-encoder/ms-marco-MiniLM-L-6-v2`).
+- Processed knowledge base (`data/processed/all_domains.json`).
+- Generated embeddings and FAISS retrieval index.
+
+During image creation, the required models are downloaded, document embeddings are generated, and the FAISS index is built. This avoids rebuilding these retrieval artifacts for every incoming query.
+
+### 2. Dockerfile
+
+The backend Dockerfile is located in the project root.
+
+```dockerfile
+FROM --platform=linux/amd64 python:3.11-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV HF_HOME=/opt/huggingface
+ENV TRANSFORMERS_CACHE=/opt/huggingface
+ENV TOKENIZERS_PARALLELISM=false
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY backend/requirements.txt ./backend/requirements.txt
+
+RUN pip install --no-cache-dir \
+    --index-url https://download.pytorch.org/whl/cpu \
+    torch
+
+RUN pip install --no-cache-dir \
+    -r ./backend/requirements.txt
+
+RUN python -m spacy download en_core_web_sm
+
+COPY backend ./backend
+COPY data/processed/all_domains.json ./data/processed/all_domains.json
+
+RUN python - <<'PY'
+from sentence_transformers import SentenceTransformer, CrossEncoder
+
+print("Downloading BGE embedding model...")
+SentenceTransformer("BAAI/bge-base-en-v1.5")
+
+print("Downloading MiniLM validation model...")
+SentenceTransformer("all-MiniLM-L6-v2")
+
+print("Downloading CrossEncoder model...")
+CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
+
+print("All models downloaded successfully.")
+PY
+
+RUN python -m backend.retrieval.utils.save_embeddings
+RUN python -m backend.retrieval.index.build_index
+
+RUN python -c "import backend.ms_arc.retrieval.retrieve; print('Production retrieval initialization OK')"
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+```
+
+### 3. Building the Docker Image
+
+Run the following command from the project root directory, where the Dockerfile is located.
+
+```bash
+docker build -t ragar-backend .
+```
+
+This command:
+
+1. Creates a Python-based Linux environment.
+2. Installs the required system packages and Python dependencies.
+3. Downloads the required NLP and embedding models.
+4. Copies the backend source code and processed knowledge base.
+5. Generates document embeddings.
+6. Builds the FAISS retrieval index.
+7. Performs a retrieval initialization check.
+8. Creates the final Docker image.
+
+### 4. Environment Configuration
+
+Create a `.env` file in the project root directory.
+
+```env
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b
+FRONTEND_ORIGIN=your_frontend_url
+```
+
+These variables configure the Groq API integration, the LLM model, and the permitted frontend origin.
+
+Do not commit the actual `.env` file or API keys to the public repository.
+
+### 5. Running the Docker Container
+
+Start the backend container using:
+
+```bash
+docker run -d \
+  -p 8000:8000 \
+  --env-file .env \
+  --name ragar-backend-container \
+  ragar-backend
+```
+
+To verify that the container is running:
+
+```bash
+docker ps
+```
+
+To view backend logs:
+
+```bash
+docker logs -f ragar-backend-container
+```
+
+To stop the container:
+
+```bash
+docker stop ragar-backend-container
+```
+
+To remove the container:
+
+```bash
+docker rm ragar-backend-container
+```
+
+The backend API will be available at:
+
+```text
+http://localhost:8000
+```
+
+API documentation can be accessed at:
+
+```text
+http://localhost:8000/docs
+```
+
+### 6. Docker Ignore Configuration
+
+The `.dockerignore` file excludes unnecessary files and directories from the Docker build context.
+
+Typical exclusions include:
+
+```text
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+node_modules
+frontend/node_modules
+frontend/dist
+logs
+*.log
+tests
+benchmarks
+evaluation
+data/raw
+data/legal
+```
+
+This reduces the Docker build context and prevents unnecessary development files, raw datasets, and local environment files from being copied into the image.
+
+**Note:** Excluding `data/legal` is appropriate only when all knowledge-base documents required by the deployed application have already been processed and included in `data/processed/all_domains.json`.
+
+### 7. Production Deployment
+
+The documented production deployment architecture uses:
+
+- **AWS EC2:** Hosts the Dockerised FastAPI backend.
+- **Docker:** Packages and runs the backend application.
+- **Nginx:** Acts as a reverse proxy and forwards incoming HTTPS requests to the backend.
+- **Let's Encrypt:** Provides HTTPS certificates.
+- **Vercel:** Hosts the React frontend.
+
+Deployment overview:
+
+```text
+                 User
+                   |
+                   v
+           React Frontend
+                (Vercel)
+                   |
+                   | API Request
+                   v
+          HTTPS / Domain
+                   |
+                   v
+              Nginx
+          (Reverse Proxy)
+                   |
+                   v
+           Docker Container
+                   |
+                   v
+           FastAPI Backend
+                   |
+          -------------------
+          |        |        |
+        FAISS    BM25    MS-ARC
+          |        |        |
+          -------------------
+                   |
+                   v
+             Groq LLM API
+```
+
+For an EC2 deployment, build and run the Docker image on the EC2 instance. Configure Nginx to forward requests to the backend container and configure the frontend's `VITE_API_BASE_URL` to point to the backend domain.
+
+For better network security, expose HTTPS through Nginx and restrict direct public access to the backend container port.
+
+### 8. Important Notes
+
+- Docker packages the backend application and its required runtime environment; it does not independently provide cloud hosting.
+- The Docker image uses CPU-based PyTorch and is configured for Linux AMD64.
+- The BGE, MiniLM, and CrossEncoder models are downloaded during image creation.
+- Embeddings and the FAISS index are generated during the Docker build.
+- The processed knowledge base must be available before building the image.
+- If the processed knowledge base changes, rebuild the Docker image so that the embeddings and FAISS index correspond to the updated documents.
+- The Groq API key is supplied at container runtime through environment variables rather than embedded in the image.
 
 ## 19. Summary
 ### **RAGar / MS-ARC – End-to-End Architecture (Core Points)**
