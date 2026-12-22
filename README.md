@@ -1026,7 +1026,7 @@ If you use MS-ARC, RAGar, or the evaluation framework in your academic research 
 }
 ```
 
-## 20. Docker
+## 19. Docker
 ## Docker Deployment
 
 RAGar uses Docker to containerise the FastAPI backend along with its Python dependencies, required ML models, processed knowledge base, and retrieval artifacts. This ensures that the backend can run in a consistent environment across different machines and deployment platforms.
@@ -1274,7 +1274,7 @@ For better network security, expose HTTPS through Nginx and restrict direct publ
 - If the processed knowledge base changes, rebuild the Docker image so that the embeddings and FAISS index correspond to the updated documents.
 - The Groq API key is supplied at container runtime through environment variables rather than embedded in the image.
 
-## 19. Summary
+## 20. Summary
 ### **RAGar / MS-ARC – End-to-End Architecture (Core Points)**
 
 1\. **Data Preprocessing:** Extracts text from domain-specific PDFs, cleans it, splits it into overlapping chunks, and adds metadata such as page number and document ID.
